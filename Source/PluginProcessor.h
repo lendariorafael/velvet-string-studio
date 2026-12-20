@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "PluckedStringVoice.h"
+#include "SampledGuitarVoice.h"
 #include "InstrumentParameters.h"
 #include <array>
 #include <cstdint>
@@ -45,6 +46,7 @@ private:
     struct VoiceSlot
     {
         PluckedStringVoice voice;
+        SampledGuitarVoice sampledVoice;
         int note = -1;
         int channel = 0;
         std::uint64_t age = 0;
@@ -58,6 +60,10 @@ private:
     void renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples);
     void stopAllVoices (bool allowTailOff, int channel);
 
+    // Keep the bank alive for the entire lifetime of its playback voices.
+    SampleLibrary sampleLibrary;
+    bool sampleBankReady = false;
+    std::uint32_t sampleVariation = 0;
     std::array<VoiceSlot, maxVoices> voices;
     std::array<bool, 16> sustainPedal {};
     std::uint64_t voiceAge = 0;
