@@ -2,6 +2,10 @@
 
 #include <JuceHeader.h>
 
+#include "PluckedStringVoice.h"
+#include <array>
+#include <cstdint>
+
 class VelvetStringAudioProcessor final : public juce::AudioProcessor
 {
 public:
@@ -33,5 +37,27 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
 private:
+    static constexpr std::size_t maxVoices = 12;
+
+    struct VoiceSlot
+    {
+        PluckedStringVoice voice;
+        int note = -1;
+        int channel = 0;
+        std::uint64_t age = 0;
+        bool keyDown = false;
+    };
+
+    void handleMidiMessage (const juce::MidiMessage& message);
+    void startVoice (int note, int channel, float velocity);
+    void stopVoice (int note, int channel, bool allowTailOff);
+    void releaseSustainedNotes (int channel);
+    void renderVoices (juce::AudioBuffer<float>& buffer, int startSample, int numSamples);
+    void stopAllVoices (bool allowTailOff, int channel);
+
+    std::array<VoiceSlot, maxVoices> voices;
+    std::array<bool, 16> sustainPedal {};
+    std::uint64_t voiceAge = 0;
+
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VelvetStringAudioProcessor)
 };
