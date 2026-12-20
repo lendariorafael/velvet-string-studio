@@ -382,7 +382,8 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
     presetSelector.setColour (juce::ComboBox::arrowColourId, accent);
     for (int i = 0; i < 3; ++i)
         presetSelector.addItem (presets[i].name, i + 1);
-    presetSelector.setSelectedId (1, juce::dontSendNotification);
+    presetSelector.setTextWhenNothingSelected ("Personalizado");
+    presetSelector.setSelectedId (0, juce::dontSendNotification);
     presetSelector.onChange = [this]
     {
         const int index = presetSelector.getSelectedId() - 1;
@@ -396,8 +397,11 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
 
     auto movePreset = [this] (int direction)
     {
-        const int current = std::max (0, presetSelector.getSelectedId() - 1);
-        presetSelector.setSelectedId ((current + direction + 3) % 3 + 1);
+        const int selected = presetSelector.getSelectedId();
+        if (selected == 0)
+            presetSelector.setSelectedId (direction > 0 ? 1 : 3);
+        else
+            presetSelector.setSelectedId ((selected - 1 + direction + 3) % 3 + 1);
     };
     previousPreset.onClick = [movePreset] { movePreset (-1); };
     nextPreset.onClick = [movePreset] { movePreset (1); };
