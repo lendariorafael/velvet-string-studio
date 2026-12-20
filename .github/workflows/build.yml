@@ -29,6 +29,38 @@ jobs:
             throw "Standalone output not found"
           }
 
+      - name: Download sample bank
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path sample-bank | Out-Null
+          $archive = "sample-bank/guitar-samples.zip"
+          Invoke-WebRequest -Uri "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars/releases/download/v1.000/Karoryfer_Black_And_Green_Guitars_1000.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 900
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/sfzinstruments/karoryfer.black-and-green-guitars/v1.000/LICENSE" -OutFile "sample-bank/LICENSE.txt" -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 120
+
+          if ((Get-Item $archive).Length -ne 481838512) {
+            throw "Unexpected sample archive size"
+          }
+
+          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $archive).Path)
+          try {
+            $audioFiles = @($zip.Entries | Where-Object { $_.FullName -match '\.(wav|flac)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-String-Studio-Windows-x64
+          path: |
+            build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
+            build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
+          if-no-files-found: error
+ })
+            if ($audioFiles.Count -eq 0) {
+              throw "No audio files found in sample archive"
+            }
+            Write-Host "Audio files in archive: $($audioFiles.Count)"
+          }
+          finally {
+            $zip.Dispose()
+          }
+
       - name: Upload Windows builds
         uses: actions/upload-artifact@v4
         with:
@@ -36,4 +68,15 @@ jobs:
           path: |
             build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
             build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
+          if-no-files-found: error
+
+      - name: Upload sample bank
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-String-Studio-Sample-Bank
+          path: |
+            sample-bank/guitar-samples.zip
+            sample-bank/LICENSE.txt
+          compression-level: 0
+          retention-days: 14
           if-no-files-found: error
