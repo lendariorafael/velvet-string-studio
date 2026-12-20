@@ -29,6 +29,15 @@ jobs:
             throw "Standalone output not found"
           }
 
+      - name: Upload Windows builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-String-Studio-Windows-x64
+          path: |
+            build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
+            build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
+          if-no-files-found: error
+
       - name: Download sample bank
         shell: pwsh
         run: |
@@ -43,15 +52,7 @@ jobs:
 
           $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $archive).Path)
           try {
-            $audioFiles = @($zip.Entries | Where-Object { $_.FullName -match '\.(wav|flac)
-        uses: actions/upload-artifact@v4
-        with:
-          name: Velvet-String-Studio-Windows-x64
-          path: |
-            build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
-            build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
-          if-no-files-found: error
- })
+            $audioFiles = @($zip.Entries | Where-Object { $_.FullName -match '[.](wav|flac)$' })
             if ($audioFiles.Count -eq 0) {
               throw "No audio files found in sample archive"
             }
@@ -60,15 +61,6 @@ jobs:
           finally {
             $zip.Dispose()
           }
-
-      - name: Upload Windows builds
-        uses: actions/upload-artifact@v4
-        with:
-          name: Velvet-String-Studio-Windows-x64
-          path: |
-            build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
-            build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
-          if-no-files-found: error
 
       - name: Upload sample bank
         uses: actions/upload-artifact@v4
