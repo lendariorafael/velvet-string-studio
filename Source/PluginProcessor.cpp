@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include <algorithm>
+#include <atomic>
 
 VelvetStringAudioProcessor::VelvetStringAudioProcessor()
     : juce::AudioProcessor (BusesProperties()
@@ -15,6 +16,11 @@ void VelvetStringAudioProcessor::prepareToPlay (double sampleRate, int)
     stopAllVoices (false, 0);
     sustainPedal.fill (false);
     voiceAge = 0;
+
+    outputGain.reset (sampleRate > 0.0 ? sampleRate : 44100.0, 0.02);
+    const auto* level = parameters.getRawParameterValue (InstrumentParameters::outputLevel);
+    const float gain = juce::Decibels::decibelsToGain (level != nullptr ? level->load (std::memory_order_relaxed) : 0.0f);
+    outputGain.setCurrentAndTargetValue (gain);
 }
 
 void VelvetStringAudioProcessor::releaseResources()
@@ -35,6 +41,23 @@ void VelvetStringAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
                                                juce::MidiBuffer& midiMessages)
 {
     juce::ScopedNoDenormals noDenormals;
+    if (const auto* value = parameters.getRawParameterValue (InstrumentParameters::brightness))
+    {
+        const float brightness = value->load (std::memory_order_relaxed);
+        for (auto& slot : voices)
+            slot.voice.setBrightness (brightness);
+    }
+
+    if (const auto* value = parameters.getRawParameterValue (InstrumentParameters::damping))
+    {
+        const float damping = value->load (std::memory_order_relaxed);
+        for (auto& slot : voices)
+            slot.voice.setDamping (damping);
+    }
+
+    if (const auto* value = parameters.getRawParameterValue (InstrumentParameters::outputLevel))
+        outputGain.setTargetValue (juce::Decibels::decibelsToGain (value->load (std::memory_order_relaxed)));
+
     buffer.clear();
     const int numSamples = buffer.getNumSamples();
     int position = 0;
@@ -56,6 +79,14 @@ void VelvetStringAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer,
 
     renderVoices (buffer, position, numSamples - position);
     midiMessages.clear();
+
+    const int channels = buffer.getNumChannels();
+    for (int sample = 0; sample < numSamples; ++sample)
+    {
+        const float gain = outputGain.getNextValue();
+        for (int channel = 0; channel < channels; ++channel)
+            buffer.getWritePointer (channel)[sample] *= gain;
+    }
 }
 
 void VelvetStringAudioProcessor::handleMidiMessage (const juce::MidiMessage& message)
@@ -205,11 +236,16 @@ void VelvetStringAudioProcessor::changeProgramName (int, const juce::String&)
 
 void VelvetStringAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    destData.reset();
+    const auto state = parameters.copyState();
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
 }
 
-void VelvetStringAudioProcessor::setStateInformation (const void*, int)
+void VelvetStringAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
+    if (auto xml = getXmlFromBinary (data, sizeInBytes))
+        if (xml->hasTagName (parameters.state.getType()))
+            parameters.replaceState (juce::ValueTree::fromXml (*xml));
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
