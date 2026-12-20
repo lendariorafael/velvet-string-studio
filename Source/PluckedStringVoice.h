@@ -2,31 +2,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
-// A monophonic, plucked-string waveguide voice.
-// Call prepare outside the audio callback before starting notes.
+// A monophonic plucked-string waveguide voice.
+// Prepare its storage before calling noteOn or renderSample.
 class PluckedStringVoice final
 {
 public:
     void prepare (double newSampleRate)
     {
-        active = false;
+        reset();
         if (! std::isfinite (newSampleRate) || newSampleRate <= 0.0)
         {
             sampleRate = 0.0;
             delayLine.clear();
+            excitation.clear();
             return;
         }
 
         sampleRate = newSampleRate;
-        // The lowest supported pitch is MIDI note 0.
+        // MIDI note 0 is approximately 8.18 Hz.
         const auto capacity = static_cast<std::size_t> (std::ceil (sampleRate / 8.0)) + 8;
         delayLine.assign (capacity, 0.0f);
+        excitation.assign (capacity, 0.0f);
         smoothing = static_cast<float> (1.0 - std::exp (-1.0 / (0.02 * sampleRate)));
         releaseMultiplier = static_cast<float> (std::exp (-1.0 / (0.08 * sampleRate)));
-        reset();
     }
 
     void reset() noexcept
@@ -37,6 +39,7 @@ public:
         previousDelayed = 0.0f;
         releaseGain = 1.0f;
         estimatedLevel = 0.0f;
+        attackGain = 0.0f;
     }
 
     void setDamping (float value) noexcept
@@ -44,7 +47,11 @@ public:
         if (! std::isfinite (value))
             return;
 
-        damping = std::clamp (value, 0.0f, 1.0f);
+        const float next = std::clamp (value, 0.0f, 1.0f);
+        if (next == damping)
+            return;
+
+        damping = next;
         updateDecayTargets();
     }
 
@@ -55,6 +62,23 @@ public:
 
         brightness = std::clamp (value, 0.0f, 1.0f);
         targetFilter = 0.48f - 0.43f * brightness;
+    }
+
+    // Positions are fractions of the vibrating string length.
+    // Pick position takes effect on the next note.
+    void setPickPosition (float value) noexcept
+    {
+        if (std::isfinite (value))
+            pickPosition = std::clamp (value, 0.05f, 0.45f);
+    }
+
+    void setPickupPosition (float value) noexcept
+    {
+        if (! std::isfinite (value))
+            return;
+
+        targetPickupPosition = std::clamp (value, 0.05f, 0.45f);
+        targetPickupGain = pickupNormalisation (targetPickupPosition);
     }
 
     void noteOn (int midiNote, float velocity) noexcept
@@ -68,32 +92,47 @@ public:
         if (frequency >= sampleRate * 0.45)
             return;
 
-        // Compensate approximately for the phase delay of the loop filter.
+        // Compensate approximately for the loop filter's phase delay.
         delaySamples = std::clamp (sampleRate / frequency - targetFilter,
                                    2.0, static_cast<double> (delayLine.size() - 3));
         filterAmount = targetFilter;
+        pickupPosition = targetPickupPosition;
+        pickupGain = targetPickupGain;
         updateDecayTargets();
         feedback = targetFeedback;
-        writeIndex = 0;
 
-        const auto excitationLength = static_cast<std::size_t> (std::ceil (delaySamples)) + 2;
-        const auto start = delayLine.size() - excitationLength;
-        const float amplitude = std::clamp (velocity, 0.0f, 1.0f) * 0.7f;
-        float smoothedNoise = 0.0f;
-        double mean = 0.0;
+        const float strength = std::clamp (velocity, 0.0f, 1.0f);
+        const float amplitude = 0.7f * std::pow (strength, 0.8f);
+        const float noiseColour = std::clamp (0.12f + 0.55f * brightness + 0.33f * strength,
+                                              0.0f, 1.0f);
+        const auto length = static_cast<std::size_t> (std::ceil (delaySamples)) + 2;
+        const auto start = delayLine.size() - length;
+        const auto offset = std::clamp (static_cast<std::size_t> (pickPosition * delaySamples),
+                                       std::size_t { 1 }, length - 1);
 
-        for (std::size_t i = start; i < delayLine.size(); ++i)
+        float noiseState = 0.0f;
+        for (std::size_t i = 0; i < length; ++i)
         {
-            const float noise = nextNoise();
-            smoothedNoise += (0.2f + 0.8f * brightness) * (noise - smoothedNoise);
-            delayLine[i] = smoothedNoise * amplitude;
-            mean += delayLine[i];
+            noiseState += noiseColour * (nextNoise() - noiseState);
+            excitation[i] = noiseState;
         }
 
-        mean /= static_cast<double> (excitationLength);
+        // A shifted copy shapes the initial displacement at the pick position.
+        double mean = 0.0;
+        for (std::size_t i = 0; i < length; ++i)
+        {
+            const auto shifted = (i + length - offset) % length;
+            const float sample = amplitude * (excitation[i] - 0.8f * excitation[shifted]);
+            delayLine[start + i] = sample;
+            mean += sample;
+        }
+
+        mean /= static_cast<double> (length);
         for (std::size_t i = start; i < delayLine.size(); ++i)
             delayLine[i] -= static_cast<float> (mean);
 
+        const double attackSeconds = 0.0004 + 0.002 * (1.0 - strength);
+        attackStep = static_cast<float> (1.0 / (attackSeconds * sampleRate));
         estimatedLevel = amplitude;
         active = true;
     }
@@ -113,22 +152,18 @@ public:
 
         filterAmount += smoothing * (targetFilter - filterAmount);
         feedback += smoothing * (targetFeedback - feedback);
+        pickupPosition += smoothing * (targetPickupPosition - pickupPosition);
+        pickupGain += smoothing * (targetPickupGain - pickupGain);
 
-        double readPosition = static_cast<double> (writeIndex) - delaySamples;
-        if (readPosition < 0.0)
-            readPosition += static_cast<double> (delayLine.size());
-
-        const auto first = static_cast<std::size_t> (readPosition);
-        const auto second = (first + 1) % delayLine.size();
-        const float fraction = static_cast<float> (readPosition - static_cast<double> (first));
-        const float delayed = delayLine[first] + fraction * (delayLine[second] - delayLine[first]);
+        const float delayed = readDelay (delaySamples);
+        const float pickupTap = readDelay (delaySamples * (1.0 - pickupPosition));
         const float filtered = delayed + filterAmount * (previousDelayed - delayed);
         previousDelayed = delayed;
-
         delayLine[writeIndex] = filtered * feedback;
         if (++writeIndex == delayLine.size())
             writeIndex = 0;
 
+        attackGain = std::min (1.0f, attackGain + attackStep);
         if (releasing)
             releaseGain *= releaseMultiplier;
 
@@ -136,7 +171,9 @@ public:
         if (releasing)
             estimatedLevel *= releaseMultiplier;
 
-        const float output = delayed * releaseGain;
+        // The spatial difference shapes the pickup's harmonic response.
+        const float output = (delayed - 0.65f * pickupTap) * pickupGain
+                           * attackGain * releaseGain;
         if (estimatedLevel < 0.00001f)
             reset();
 
@@ -144,12 +181,37 @@ public:
     }
 
 private:
+    static float pickupNormalisation (float position) noexcept
+    {
+        constexpr double pi = 3.14159265358979323846;
+        constexpr double tapAmount = 0.65;
+        const double sine = std::sin (pi * static_cast<double> (position));
+        const double magnitude = std::sqrt ((1.0 - tapAmount) * (1.0 - tapAmount)
+                                           + 4.0 * tapAmount * sine * sine);
+        return static_cast<float> (1.0 / magnitude);
+    }
+
+    float readDelay (double delay) const noexcept
+    {
+        double position = static_cast<double> (writeIndex) - delay;
+        if (position < 0.0)
+            position += static_cast<double> (delayLine.size());
+
+        const auto first = static_cast<std::size_t> (position);
+        const auto second = (first + 1) % delayLine.size();
+        const float fraction = static_cast<float> (position - static_cast<double> (first));
+        return delayLine[first] + fraction * (delayLine[second] - delayLine[first]);
+    }
+
     void updateDecayTargets() noexcept
     {
         if (sampleRate <= 0.0 || frequency <= 0.0)
             return;
 
-        const double decaySeconds = 12.0 * std::exp (-4.4 * static_cast<double> (damping));
+        // Higher notes lose energy faster.
+        const double registerFactor = std::pow (std::clamp (frequency / 440.0, 0.125, 8.0), -0.18);
+        const double decaySeconds = 12.0 * std::exp (-4.4 * static_cast<double> (damping))
+                                  * registerFactor;
         targetFeedback = static_cast<float> (std::exp (-1.0 / (decaySeconds * frequency)));
         levelMultiplier = static_cast<float> (std::exp (-1.0 / (decaySeconds * sampleRate)));
     }
@@ -163,12 +225,18 @@ private:
     }
 
     std::vector<float> delayLine;
+    std::vector<float> excitation;
     std::size_t writeIndex = 0;
     double sampleRate = 0.0;
     double frequency = 0.0;
     double delaySamples = 2.0;
     float damping = 0.35f;
     float brightness = 0.65f;
+    float pickPosition = 0.23f;
+    float pickupPosition = 0.22f;
+    float targetPickupPosition = 0.22f;
+    float pickupGain = 1.0f;
+    float targetPickupGain = pickupNormalisation (0.22f);
     float filterAmount = 0.2f;
     float targetFilter = 0.2005f;
     float feedback = 0.99f;
@@ -177,6 +245,8 @@ private:
     float smoothing = 0.0f;
     float releaseMultiplier = 0.0f;
     float releaseGain = 1.0f;
+    float attackGain = 0.0f;
+    float attackStep = 1.0f;
     float estimatedLevel = 0.0f;
     float levelMultiplier = 1.0f;
     std::uint32_t randomState = 0x6D2B79F5u;
