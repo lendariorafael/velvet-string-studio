@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 #include <algorithm>
 #include <atomic>
 
@@ -203,12 +204,12 @@ void VelvetStringAudioProcessor::renderVoices (juce::AudioBuffer<float>& buffer,
 
 juce::AudioProcessorEditor* VelvetStringAudioProcessor::createEditor()
 {
-    return nullptr;
+    return new VelvetStringEditor (*this);
 }
 
 bool VelvetStringAudioProcessor::hasEditor() const
 {
-    return false;
+    return true;
 }
 
 const juce::String VelvetStringAudioProcessor::getName() const
