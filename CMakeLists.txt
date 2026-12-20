@@ -35,6 +35,10 @@ juce_generate_juce_header(VelvetStringStudio)
 target_sources(VelvetStringStudio PRIVATE
     Source/PluginProcessor.h
     Source/PluginProcessor.cpp
+    Source/PluginEditor.h
+    Source/PluginEditor.cpp
+    Source/PluckedStringVoice.h
+    Source/InstrumentParameters.h
 )
 
 target_compile_definitions(VelvetStringStudio PUBLIC
