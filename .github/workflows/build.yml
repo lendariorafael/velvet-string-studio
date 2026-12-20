@@ -1,0 +1,39 @@
+name: Windows Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --target VelvetStringStudio_VST3 VelvetStringStudio_Standalone --parallel
+
+      - name: Verify outputs
+        shell: pwsh
+        run: |
+          $base = "build/VelvetStringStudio_artefacts/Release"
+          if (-not (Test-Path "$base/VST3/Velvet String Studio.vst3")) {
+            throw "VST3 output not found"
+          }
+          if (-not (Test-Path "$base/Standalone/Velvet String Studio.exe")) {
+            throw "Standalone output not found"
+          }
+
+      - name: Upload Windows builds
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velvet-String-Studio-Windows-x64
+          path: |
+            build/VelvetStringStudio_artefacts/Release/VST3/Velvet String Studio.vst3
+            build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
+          if-no-files-found: error
