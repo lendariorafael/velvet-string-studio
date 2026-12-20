@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "PluckedStringVoice.h"
+#include "InstrumentParameters.h"
 #include <array>
 #include <cstdint>
 
@@ -36,6 +37,8 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
+    juce::AudioProcessorValueTreeState& getParameterState() noexcept { return parameters; }
+
 private:
     static constexpr std::size_t maxVoices = 12;
 
@@ -58,6 +61,11 @@ private:
     std::array<VoiceSlot, maxVoices> voices;
     std::array<bool, 16> sustainPedal {};
     std::uint64_t voiceAge = 0;
+
+    juce::AudioProcessorValueTreeState parameters {
+        *this, nullptr, "InstrumentState", InstrumentParameters::createLayout()
+    };
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Linear> outputGain { 1.0f };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VelvetStringAudioProcessor)
 };
