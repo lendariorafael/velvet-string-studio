@@ -28,7 +28,7 @@ void drawCaption (juce::Graphics& g, const juce::String& text,
                   juce::Rectangle<int> area, float size, juce::Colour colour)
 {
     g.setColour (colour);
-    g.setFont (juce::Font (size, juce::Font::bold));
+    g.setFont (juce::Font (juce::FontOptions (size, juce::Font::bold)));
     g.drawText (text, area, juce::Justification::centredLeft, false);
 }
 
@@ -304,7 +304,7 @@ void InstrumentView::paint (juce::Graphics& g)
     g.setColour (juce::Colour (0xff5a5045));
     g.fillRoundedRectangle (143, 91, 12, 48, 2);
     g.setColour (juce::Colour (0xffd2bb98));
-    g.fillRectangle (699, 101, 3, 28);
+    g.fillRect (699, 101, 3, 28);
     for (int string = 0; string < 6; ++string)
     {
         const float sy = 96.0f + 7.6f * string;
@@ -443,7 +443,7 @@ void VelvetStringEditor::configureKnob (juce::Slider& slider, juce::Label& label
     label.setText (text, juce::dontSendNotification);
     label.setJustificationType (juce::Justification::centred);
     label.setColour (juce::Label::textColourId, muted);
-    label.setFont (juce::Font (12.0f, juce::Font::bold));
+    label.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
     addAndMakeVisible (slider);
     addAndMakeVisible (label);
 }
