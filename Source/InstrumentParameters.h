@@ -42,7 +42,7 @@ namespace InstrumentParameters
 
         layout.add (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { instrument, 1 }, "Instrumento",
-            juce::StringArray { "Eletrica A", "Eletrica B" }, 0));
+            juce::StringArray { "Eletrica A", "Eletrica B", "Nylon", "Aco" }, 0));
 
         auto addAmount = [&layout] (const char* id, const char* name, float initial)
         {

@@ -211,7 +211,7 @@ void VelvetStringAudioProcessor::startVoice (int note, int channel, float veloci
     if (useSamples)
     {
         const int instrument = instrumentParam != nullptr
-            && instrumentParam->load (std::memory_order_relaxed) >= 0.5f ? 1 : 0;
+            ? std::clamp (juce::roundToInt (instrumentParam->load (std::memory_order_relaxed)), 0, 3) : 0;
         const auto& library = sampleBank->getLibrary (instrument);
         const int midiVelocity = std::clamp (juce::roundToInt (velocity * 127.0f), 1, 127);
         sample = library.select (note, midiVelocity, sampleVariation++);
@@ -388,9 +388,9 @@ void VelvetStringAudioProcessor::getSignalFrame (std::array<float, signalFrameSi
         frame[i] = signalFrames[(start + i) % signalFrameSize].load (std::memory_order_relaxed);
 }
 
-bool VelvetStringAudioProcessor::hasSecondaryBank() const noexcept
+bool VelvetStringAudioProcessor::hasInstrumentBank (int index) const noexcept
 {
-    return sampleBank->getStatus() == SampleBankService::Status::ready;
+    return sampleBank->hasInstrument (index);
 }
 
 juce::String VelvetStringAudioProcessor::getSampleBankStatusText() const
@@ -398,7 +398,7 @@ juce::String VelvetStringAudioProcessor::getSampleBankStatusText() const
     switch (sampleBank->getStatus())
     {
         case SampleBankService::Status::ready: return "BANCO REAL ATIVO";
-        case SampleBankService::Status::primaryOnly: return "BANCO A ATIVO";
+        case SampleBankService::Status::partial: return "BANCOS PARCIAIS - VERIFIQUE O PACOTE";
         case SampleBankService::Status::loading: return "CARREGANDO BANCO";
         case SampleBankService::Status::missing: return "BANCO AUSENTE - INSTALE O PACOTE";
         case SampleBankService::Status::failed: return "ERRO NO BANCO";

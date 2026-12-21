@@ -2,7 +2,8 @@ param(
     [Parameter(Mandatory = $true)][string] $Archive,
     [Parameter(Mandatory = $true)][string] $License,
     [Parameter(Mandatory = $true)][string] $WorkDirectory,
-    [Parameter(Mandatory = $true)][string] $PackageDirectory
+    [Parameter(Mandatory = $true)][string] $PackageDirectory,
+    [Parameter(Mandatory = $true)][string] $AcousticDirectory
 )
 
 $ErrorActionPreference = "Stop"
@@ -46,6 +47,7 @@ foreach ($map in @($primary, $secondary)) {
 }
 if ($copied.Count -eq 0) { throw "No audio files were copied." }
 Copy-Item -LiteralPath $License -Destination (Join-Path $stage "LICENSE.txt")
+& (Join-Path $PSScriptRoot "PackageAcoustics.ps1") -SourceDirectory $AcousticDirectory -StageDirectory $stage
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath (Join-Path $PackageDirectory "SampleBank.zip") -CompressionLevel Fastest
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot "InstallSampleBank.cmd") -Destination (Join-Path $PackageDirectory "Install Sample Bank.cmd")
 Write-Host "Packaged $($copied.Count) audio files."

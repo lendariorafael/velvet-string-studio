@@ -47,7 +47,7 @@ struct StarterPreset
 constexpr StarterPreset presets[] {
     { "Velvet Current", 0.38f, 0.30f, 0.0f, 1.0f, 0.42f, 0.10f, 0.42f, 0.75f, 0.0f, 0.18f, 0.30f, 0.18f },
     { "Copper Tide", 0.78f, 0.48f, -1.0f, 0.0f, 0.12f, 0.28f, 0.17f, 0.65f, 0.25f, 0.04f, 0.45f, 0.20f },
-    { "Cedar Glow", 0.52f, 0.24f, -2.0f, 1.0f, 0.22f, 0.18f, 0.32f, 0.75f, 0.05f, 0.10f, 0.35f, 0.25f }
+    { "Cedar Glow", 0.52f, 0.24f, -2.0f, 2.0f, 0.22f, 0.18f, 0.32f, 0.75f, 0.05f, 0.10f, 0.35f, 0.25f }
 };
 
 void applyParameter (juce::AudioProcessorValueTreeState& state, const char* id, float value)
@@ -432,6 +432,8 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
     outputAttachment = std::make_unique<SliderAttachment> (state, InstrumentParameters::outputLevel, outputKnob);
     instrumentSelector.addItem ("Eletrica A", 1);
     instrumentSelector.addItem ("Eletrica B", 2);
+    instrumentSelector.addItem ("Nylon", 3);
+    instrumentSelector.addItem ("Aco", 4);
     instrumentSelector.setColour (juce::ComboBox::backgroundColourId, panel);
     instrumentSelector.setColour (juce::ComboBox::textColourId, textColour);
     instrumentSelector.setColour (juce::ComboBox::outlineColourId, border);
@@ -481,7 +483,8 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
     divisionAttachment = std::make_unique<ComboAttachment> (state, InstrumentParameters::rhythmDivision, divisionSelector);
     instrumentView.setType (InstrumentView::Type::SemiHollow);
     bankStatus = processor.getSampleBankStatusText();
-    instrumentSelector.setItemEnabled (2, processor.hasSecondaryBank());
+    for (int i = 1; i < 4; ++i)
+        instrumentSelector.setItemEnabled (i + 1, processor.hasInstrumentBank (i));
     setSize (920, 760);
     startTimerHz (60);
 }
@@ -538,11 +541,20 @@ void VelvetStringEditor::timerCallback()
     for (const auto value : frame) peak = std::max (peak, std::abs (value));
     instrumentView.setSignalLevel (std::min (1.0f, peak));
 
+    if (auto* instrument = processor.getParameterState().getRawParameterValue (InstrumentParameters::instrument))
+    {
+        const auto index = std::clamp (juce::roundToInt (instrument->load()), 0, 3);
+        constexpr InstrumentView::Type types[] { InstrumentView::Type::Electric, InstrumentView::Type::SemiHollow,
+                                                 InstrumentView::Type::Nylon, InstrumentView::Type::Steel };
+        instrumentView.setType (types[index]);
+    }
+
     const auto status = processor.getSampleBankStatusText();
     if (bankStatus != status)
     {
         bankStatus = status;
-        instrumentSelector.setItemEnabled (2, processor.hasSecondaryBank());
+        for (int i = 1; i < 4; ++i)
+        instrumentSelector.setItemEnabled (i + 1, processor.hasInstrumentBank (i));
         repaint();
     }
 }

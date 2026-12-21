@@ -1,7 +1,7 @@
 @echo off
 setlocal
-set "DEST=%APPDATA%\Velvet String Studio\SampleBank"
-set "TEMPDEST=%APPDATA%\Velvet String Studio\SampleBank-installing-%RANDOM%-%RANDOM%"
+set "DEST=%APPDATA%\Velvet String Studio\SampleBankV2"
+set "TEMPDEST=%APPDATA%\Velvet String Studio\SampleBankV2-installing-%RANDOM%-%RANDOM%"
 
 if exist "%DEST%\Maps\primary.sfz" (
     echo Sample bank is already installed. Close and reopen your audio host.
@@ -30,6 +30,16 @@ tar -xf "%~dp0SampleBank.zip" -C "%TEMPDEST%"
 if errorlevel 1 (
     echo Extraction failed. The temporary folder remains at:
     echo %TEMPDEST%
+    pause
+    exit /b 1
+)
+if not exist "%TEMPDEST%\Maps\nylon.sfz" (
+    echo The acoustic bank is incomplete.
+    pause
+    exit /b 1
+)
+if not exist "%TEMPDEST%\Maps\steel.sfz" (
+    echo The acoustic bank is incomplete.
     pause
     exit /b 1
 )

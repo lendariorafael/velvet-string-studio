@@ -47,10 +47,26 @@ jobs:
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/sfzinstruments/karoryfer.black-and-green-guitars/v1.000/LICENSE" -OutFile "sample-bank/LICENSE.txt" -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 120
           if ((Get-Item $archive).Length -ne 481838512) { throw "Unexpected archive size" }
 
+      - name: Download acoustic sources
+        shell: pwsh
+        run: |
+          $dir = "sample-bank/acoustics"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $repo = "https://github.com/facebookincubator/Meta-open-sound/releases/download"
+          $raw = "https://raw.githubusercontent.com/facebookincubator/Meta-open-sound/main/systems/instruments"
+          foreach ($instrument in @("nylon", "steel")) {
+            $id = "meta-$instrument-guitar"
+            Invoke-WebRequest -Uri "$repo/$id-v1.0.0/$id-wav.zip" -OutFile "$dir/$instrument.zip" -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 1200
+            Invoke-WebRequest -Uri "$raw/$id/$id.sfz" -OutFile "$dir/$instrument.sfz" -MaximumRetryCount 3 -RetryIntervalSec 5
+            Invoke-WebRequest -Uri "$raw/$id/LICENSE" -OutFile "$dir/$instrument.LICENSE" -MaximumRetryCount 3 -RetryIntervalSec 5
+          }
+          if ((Get-Item "$dir/nylon.zip").Length -ne 423479840) { throw "Unexpected nylon archive size" }
+          if ((Get-Item "$dir/steel.zip").Length -ne 664499958) { throw "Unexpected steel archive size" }
+
       - name: Package playable bank
         shell: pwsh
         run: |
-          ./Tools/PackageSampleBank.ps1 -Archive "sample-bank/guitar-samples.zip" -License "sample-bank/LICENSE.txt" -WorkDirectory "sample-bank/work" -PackageDirectory "sample-bank/package"
+          ./Tools/PackageSampleBank.ps1 -Archive "sample-bank/guitar-samples.zip" -License "sample-bank/LICENSE.txt" -WorkDirectory "sample-bank/work" -PackageDirectory "sample-bank/package" -AcousticDirectory "sample-bank/acoustics"
 
       - name: Check real sample playback
         shell: pwsh

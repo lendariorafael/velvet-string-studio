@@ -1,16 +1,16 @@
 #pragma once
 
 #include "SampleBankMapping.h"
+#include <array>
 #include <atomic>
 
-// One immutable bank pair is shared by all processor instances.
+// The banks are loaded off the audio thread and shared by all instances.
 class SampleBankService final : private juce::Thread
 {
 public:
-    enum class Status { idle, loading, ready, primaryOnly, missing, failed };
+    enum class Status { idle, loading, ready, partial, missing, failed };
 
     SampleBankService() : juce::Thread ("Sample bank loader") {}
-
     ~SampleBankService() override
     {
         cancelled.store (true, std::memory_order_relaxed);
@@ -26,17 +26,20 @@ public:
     }
 
     Status getStatus() const noexcept { return status.load (std::memory_order_acquire); }
-
     bool isReady() const noexcept
     {
         const auto current = getStatus();
-        return current == Status::ready || current == Status::primaryOnly;
+        return current == Status::ready || current == Status::partial;
     }
 
-    // Call only after isReady(). Neither bank changes after publication.
-    const SampleLibrary& getLibrary (int instrument) const noexcept
+    bool hasInstrument (int index) const noexcept
     {
-        return instrument == 1 && getStatus() == Status::ready ? secondary : primary;
+        return isReady() && index >= 0 && index < 4 && loaded[static_cast<std::size_t> (index)];
+    }
+
+    const SampleLibrary& getLibrary (int index) const noexcept
+    {
+        return banks[static_cast<std::size_t> (hasInstrument (index) ? index : 0)];
     }
 
 private:
@@ -49,38 +52,41 @@ private:
     void loadBanks()
     {
         const auto root = juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory)
-                              .getChildFile ("Velvet String Studio").getChildFile ("SampleBank");
+                              .getChildFile ("Velvet String Studio").getChildFile ("SampleBankV2");
         const auto maps = root.getChildFile ("Maps");
-        const auto firstMap = maps.getChildFile ("primary.sfz");
-        if (! firstMap.existsAsFile())
+        constexpr const char* names[] { "primary.sfz", "secondary.sfz", "nylon.sfz", "steel.sfz" };
+        constexpr std::size_t limit = std::size_t { 4 } * 1024 * 1024 * 1024;
+        std::size_t remaining = limit;
+        if (! maps.getChildFile (names[0]).existsAsFile())
         {
             status.store (Status::missing, std::memory_order_release);
             return;
         }
 
-        constexpr std::size_t limit = std::size_t { 2 } * 1024 * 1024 * 1024;
-        std::vector<SampleLibrary::Zone> zones;
-        juce::String error;
-        if (! SampleBankMapping::readRegionMap (firstMap, root, zones, error)
-            || ! primary.load (zones, limit, error, &cancelled))
+        bool complete = true;
+        for (std::size_t i = 0; i < banks.size(); ++i)
         {
-            status.store (Status::failed, std::memory_order_release);
-            return;
+            std::vector<SampleLibrary::Zone> zones;
+            juce::String error;
+            loaded[i] = SampleBankMapping::readRegionMap (maps.getChildFile (names[i]), root, zones, error)
+                        && banks[i].load (zones, remaining, error, &cancelled);
+            if (! loaded[i])
+            {
+                if (i == 0)
+                {
+                    status.store (Status::failed, std::memory_order_release);
+                    return;
+                }
+                complete = false;
+            }
+            else
+                remaining -= banks[i].getDecodedBytes();
         }
-
-        zones.clear();
-        const auto secondMap = maps.getChildFile ("secondary.sfz");
-        if (! SampleBankMapping::readRegionMap (secondMap, root, zones, error)
-            || ! secondary.load (zones, limit - primary.getDecodedBytes(), error, &cancelled))
-        {
-            status.store (Status::primaryOnly, std::memory_order_release);
-            return;
-        }
-
-        status.store (Status::ready, std::memory_order_release);
+        status.store (complete ? Status::ready : Status::partial, std::memory_order_release);
     }
 
-    SampleLibrary primary, secondary;
+    std::array<SampleLibrary, 4> banks;
+    std::array<bool, 4> loaded {};
     std::atomic<Status> status { Status::idle };
     std::atomic<bool> cancelled { false };
 };

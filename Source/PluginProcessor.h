@@ -42,7 +42,7 @@ public:
     static constexpr std::size_t signalFrameSize = 128;
     void getSignalFrame (std::array<float, signalFrameSize>& frame) const noexcept;
     juce::String getSampleBankStatusText() const;
-    bool hasSecondaryBank() const noexcept;
+    bool hasInstrumentBank (int index) const noexcept;
 
 private:
     static constexpr std::size_t maxVoices = 12;

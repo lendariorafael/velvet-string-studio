@@ -15,7 +15,7 @@ int main (int argc, char** argv)
     }
 
     const juce::File root (juce::String::fromUTF8 (argv[1]));
-    for (const auto* name : { "primary.sfz", "secondary.sfz" })
+    for (const auto* name : { "primary.sfz", "secondary.sfz", "nylon.sfz", "steel.sfz" })
     {
         std::vector<SampleLibrary::Zone> zones;
         juce::String error;
@@ -31,6 +31,14 @@ int main (int argc, char** argv)
         {
             std::cerr << error.toStdString() << "\n";
             return 3;
+        }
+
+        if (juce::String (name) == "nylon.sfz" || juce::String (name) == "steel.sfz")
+        {
+            const int top = juce::String (name) == "nylon.sfz" ? 83 : 84;
+            for (int note = 40; note <= top; ++note)
+                for (const int velocity : { 1, 42, 48, 49, 85, 86, 96, 97, 127 })
+                    if (library.select (note, velocity, 0) == nullptr) return 9;
         }
 
         const auto* sample = library.select (60, 100, 0);
