@@ -39,6 +39,12 @@ target_sources(VelvetStringStudio PRIVATE
     Source/PluginEditor.cpp
     Source/PluckedStringVoice.h
     Source/InstrumentParameters.h
+    Source/SampleLibrary.h
+    Source/SampleBankMapping.h
+    Source/SampleBankService.h
+    Source/SampledGuitarVoice.h
+    Source/StudioEffects.h
+    Source/RhythmEngine.h
 )
 
 target_compile_definitions(VelvetStringStudio PUBLIC
@@ -53,4 +59,14 @@ target_link_libraries(VelvetStringStudio PRIVATE
     juce::juce_recommended_config_flags
     juce::juce_recommended_lto_flags
     juce::juce_recommended_warning_flags
+)
+
+juce_add_console_app(BankCheck PRODUCT_NAME "BankCheck")
+juce_generate_juce_header(BankCheck)
+target_sources(BankCheck PRIVATE Tests/BankCheck.cpp)
+target_include_directories(BankCheck PRIVATE Source)
+target_link_libraries(BankCheck PRIVATE
+    juce::juce_audio_formats
+    juce::juce_audio_basics
+    juce::juce_recommended_config_flags
 )

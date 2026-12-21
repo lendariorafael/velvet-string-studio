@@ -40,15 +40,14 @@ juce::Point<float> dialPoint (float cx, float cy, float radius, float angle)
 struct StarterPreset
 {
     const char* name;
-    float brightness;
-    float damping;
-    float level;
+    float brightness, damping, level, instrument;
+    float chorus, delay, reverb, mix, mute, vibrato, rate, humanize;
 };
 
 constexpr StarterPreset presets[] {
-    { "Velvet Current", 0.38f, 0.30f, 0.0f },
-    { "Copper Tide", 0.78f, 0.48f, -1.0f },
-    { "Cedar Glow", 0.52f, 0.24f, -2.0f }
+    { "Velvet Current", 0.38f, 0.30f, 0.0f, 1.0f, 0.42f, 0.10f, 0.42f, 0.75f, 0.0f, 0.18f, 0.30f, 0.18f },
+    { "Copper Tide", 0.78f, 0.48f, -1.0f, 0.0f, 0.12f, 0.28f, 0.17f, 0.65f, 0.25f, 0.04f, 0.45f, 0.20f },
+    { "Cedar Glow", 0.52f, 0.24f, -2.0f, 1.0f, 0.22f, 0.18f, 0.32f, 0.75f, 0.05f, 0.10f, 0.35f, 0.25f }
 };
 
 void applyParameter (juce::AudioProcessorValueTreeState& state, const char* id, float value)
@@ -364,7 +363,7 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
 {
     setOpaque (true);
     setResizable (true, true);
-    setResizeLimits (740, 490, 1380, 915);
+    setResizeLimits (740, 610, 1380, 1140);
 
     for (auto* component : { static_cast<juce::Component*> (&instrumentView),
                              static_cast<juce::Component*> (&signalDisplay),
@@ -392,7 +391,17 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
         auto& state = processor.getParameterState();
         applyParameter (state, InstrumentParameters::brightness, presets[index].brightness);
         applyParameter (state, InstrumentParameters::damping, presets[index].damping);
-        applyParameter (state, InstrumentParameters::outputLevel, presets[index].level);
+        const auto& preset = presets[index];
+        applyParameter (state, InstrumentParameters::outputLevel, preset.level);
+        applyParameter (state, InstrumentParameters::instrument, preset.instrument);
+        applyParameter (state, InstrumentParameters::chorus, preset.chorus);
+        applyParameter (state, InstrumentParameters::delay, preset.delay);
+        applyParameter (state, InstrumentParameters::reverb, preset.reverb);
+        applyParameter (state, InstrumentParameters::effectMix, preset.mix);
+        applyParameter (state, InstrumentParameters::palmMute, preset.mute);
+        applyParameter (state, InstrumentParameters::vibrato, preset.vibrato);
+        applyParameter (state, InstrumentParameters::vibratoRate, preset.rate);
+        applyParameter (state, InstrumentParameters::humanize, preset.humanize);
     };
 
     auto movePreset = [this] (int direction)
@@ -421,7 +430,60 @@ VelvetStringEditor::VelvetStringEditor (VelvetStringAudioProcessor& p)
     brightnessAttachment = std::make_unique<SliderAttachment> (state, InstrumentParameters::brightness, brightnessKnob);
     dampingAttachment = std::make_unique<SliderAttachment> (state, InstrumentParameters::damping, dampingKnob);
     outputAttachment = std::make_unique<SliderAttachment> (state, InstrumentParameters::outputLevel, outputKnob);
-    setSize (920, 610);
+    instrumentSelector.addItem ("Eletrica A", 1);
+    instrumentSelector.addItem ("Eletrica B", 2);
+    instrumentSelector.setColour (juce::ComboBox::backgroundColourId, panel);
+    instrumentSelector.setColour (juce::ComboBox::textColourId, textColour);
+    instrumentSelector.setColour (juce::ComboBox::outlineColourId, border);
+    instrumentSelector.setColour (juce::ComboBox::arrowColourId, accent);
+    addAndMakeVisible (instrumentSelector);
+    instrumentAttachment = std::make_unique<ComboAttachment> (state, InstrumentParameters::instrument, instrumentSelector);
+
+    constexpr const char* effectIds[] { InstrumentParameters::chorus, InstrumentParameters::delay,
+                                       InstrumentParameters::reverb, InstrumentParameters::effectMix };
+    constexpr const char* effectNames[] { "CHORUS", "DELAY", "REVERB", "MIX FX" };
+    constexpr const char* articulationIds[] { InstrumentParameters::slide, InstrumentParameters::legato,
+        InstrumentParameters::fretNoise, InstrumentParameters::palmMute, InstrumentParameters::vibrato,
+        InstrumentParameters::vibratoRate, InstrumentParameters::humanize };
+    constexpr const char* articulationNames[] { "SLIDE", "LEGATO", "RUIDO", "PALM MUTE",
+                                               "VIBRATO", "TAXA", "HUMANIZAR" };
+    for (std::size_t i = 0; i < effectKnobs.size(); ++i)
+    {
+        configureKnob (effectKnobs[i], effectLabels[i], effectNames[i]);
+        effectAttachments[i] = std::make_unique<SliderAttachment> (state, effectIds[i], effectKnobs[i]);
+    }
+    for (std::size_t i = 0; i < articulationKnobs.size(); ++i)
+    {
+        configureKnob (articulationKnobs[i], articulationLabels[i], articulationNames[i]);
+        articulationAttachments[i] = std::make_unique<SliderAttachment> (state, articulationIds[i], articulationKnobs[i]);
+        articulationKnobs[i].setVisible (false);
+        articulationLabels[i].setVisible (false);
+    }
+
+    rhythmSelector.addItem ("Manual", 1);
+    rhythmSelector.addItem ("Arpejo", 2);
+    rhythmSelector.addItem ("Batida A", 3);
+    rhythmSelector.addItem ("Batida B", 4);
+    divisionSelector.addItem ("Seminima", 1);
+    divisionSelector.addItem ("Colcheia", 2);
+    divisionSelector.addItem ("Pontuada", 3);
+    divisionSelector.addItem ("Semicolcheia", 4);
+    for (auto* selector : { &rhythmSelector, &divisionSelector })
+    {
+        selector->setColour (juce::ComboBox::backgroundColourId, panel);
+        selector->setColour (juce::ComboBox::textColourId, textColour);
+        selector->setColour (juce::ComboBox::outlineColourId, border);
+        selector->setColour (juce::ComboBox::arrowColourId, accent);
+        addAndMakeVisible (selector);
+        selector->setVisible (false);
+    }
+    rhythmAttachment = std::make_unique<ComboAttachment> (state, InstrumentParameters::rhythmMode, rhythmSelector);
+    divisionAttachment = std::make_unique<ComboAttachment> (state, InstrumentParameters::rhythmDivision, divisionSelector);
+    instrumentView.setType (InstrumentView::Type::SemiHollow);
+    bankStatus = processor.getSampleBankStatusText();
+    instrumentSelector.setItemEnabled (2, processor.hasSecondaryBank());
+    setSize (920, 760);
+    startTimerHz (60);
 }
 
 VelvetStringEditor::~VelvetStringEditor()
@@ -430,6 +492,8 @@ VelvetStringEditor::~VelvetStringEditor()
     brightnessKnob.setLookAndFeel (nullptr);
     dampingKnob.setLookAndFeel (nullptr);
     outputKnob.setLookAndFeel (nullptr);
+    for (auto& knob : effectKnobs) knob.setLookAndFeel (nullptr);
+    for (auto& knob : articulationKnobs) knob.setLookAndFeel (nullptr);
 }
 
 void VelvetStringEditor::configureKnob (juce::Slider& slider, juce::Label& label,
@@ -453,13 +517,34 @@ void VelvetStringEditor::showArticulations (bool show)
     articulationPanel.setVisible (show);
     instrumentView.setVisible (! show);
     signalDisplay.setVisible (! show);
+    instrumentSelector.setVisible (! show);
+    rhythmSelector.setVisible (show);
+    divisionSelector.setVisible (show);
+    for (std::size_t i = 0; i < articulationKnobs.size(); ++i)
+    {
+        articulationKnobs[i].setVisible (show);
+        articulationLabels[i].setVisible (show);
+    }
     articulationButton.setButtonText (show ? "Voltar" : "Articulacoes");
     repaint();
 }
 
 void VelvetStringEditor::timerCallback()
 {
-    signalDisplay.repaint();
+    SignalDisplay::Frame frame {};
+    processor.getSignalFrame (frame);
+    signalDisplay.setFrame (frame);
+    float peak = 0.0f;
+    for (const auto value : frame) peak = std::max (peak, std::abs (value));
+    instrumentView.setSignalLevel (std::min (1.0f, peak));
+
+    const auto status = processor.getSampleBankStatusText();
+    if (bankStatus != status)
+    {
+        bankStatus = status;
+        instrumentSelector.setItemEnabled (2, processor.hasSecondaryBank());
+        repaint();
+    }
 }
 
 void VelvetStringEditor::paint (juce::Graphics& g)
@@ -469,7 +554,7 @@ void VelvetStringEditor::paint (juce::Graphics& g)
         return;
 
     g.saveState();
-    g.addTransform (juce::AffineTransform::scale (getWidth() / 920.0f, getHeight() / 610.0f));
+    g.addTransform (juce::AffineTransform::scale (getWidth() / 920.0f, getHeight() / 760.0f));
 
     // Subtle, deterministic grain on the studio background.
     std::uint32_t seed = 18371u;
@@ -479,7 +564,7 @@ void VelvetStringEditor::paint (juce::Graphics& g)
         seed = seed * 1664525u + 1013904223u;
         const float x = static_cast<float> (seed % 920u);
         seed = seed * 1664525u + 1013904223u;
-        g.fillRect (x, static_cast<float> (seed % 610u), 1.0f, 1.0f);
+        g.fillRect (x, static_cast<float> (seed % 760u), 1.0f, 1.0f);
     }
 
     drawCaption (g, "VELVET STRING", { 25, 12, 250, 34 }, 23.0f, textColour);
@@ -490,25 +575,28 @@ void VelvetStringEditor::paint (juce::Graphics& g)
 
     if (articulationPanel.isVisible())
     {
-        drawCaption (g, "Articulacoes em desenvolvimento", { 60, 155, 720, 30 }, 20.0f, textColour);
-        drawCaption (g, "Slides, legato, palm mute e arpejos serao integrados em etapas futuras.",
-                     { 60, 190, 790, 28 }, 14.0f, muted);
+        drawCaption (g, "EXECUCAO  /  EXPRESSAO", { 45, 110, 430, 22 }, 11.0f, accent);
+        drawCaption (g, "RITMO", { 203, 283, 78, 29 }, 10.0f, muted);
+        drawCaption (g, "DIVISAO", { 465, 283, 80, 29 }, 10.0f, muted);
     }
     else
     {
+        drawCaption (g, bankStatus, { 290, 88, 280, 22 }, 10.0f, accent);
         drawPanel (g, { 24, 350, 872, 78 });
         drawCaption (g, "SINAL", { 40, 354, 90, 18 }, 10.0f, muted);
     }
 
     drawPanel (g, { 24, 440, 872, 154 });
     drawCaption (g, "CONTROLES DE TIMBRE", { 40, 442, 300, 19 }, 10.0f, muted);
+    drawPanel (g, { 24, 604, 872, 142 });
+    drawCaption (g, "ESPACO  /  EFEITOS", { 40, 606, 300, 19 }, 10.0f, muted);
     g.restoreState();
 }
 
 void VelvetStringEditor::resized()
 {
     const float sx = getWidth() / 920.0f;
-    const float sy = getHeight() / 610.0f;
+    const float sy = getHeight() / 760.0f;
     auto bounds = [sx, sy] (int x, int y, int w, int h)
     {
         return juce::Rectangle<int> (juce::roundToInt (x * sx), juce::roundToInt (y * sy),
@@ -521,6 +609,7 @@ void VelvetStringEditor::resized()
     articulationButton.setBounds (bounds (690, 23, 190, 34));
     instrumentView.setBounds (bounds (44, 111, 832, 216));
     articulationPanel.setBounds (bounds (42, 113, 834, 211));
+    instrumentSelector.setBounds (bounds (650, 87, 220, 24));
     signalDisplay.setBounds (bounds (40, 373, 840, 45));
 
     brightnessLabel.setBounds (bounds (100, 459, 180, 17));
@@ -529,4 +618,19 @@ void VelvetStringEditor::resized()
     brightnessKnob.setBounds (bounds (135, 477, 110, 111));
     dampingKnob.setBounds (bounds (405, 477, 110, 111));
     outputKnob.setBounds (bounds (675, 477, 110, 111));
+
+    for (std::size_t i = 0; i < effectKnobs.size(); ++i)
+    {
+        const int centre = 155 + static_cast<int> (i) * 203;
+        effectLabels[i].setBounds (bounds (centre - 80, 624, 160, 16));
+        effectKnobs[i].setBounds (bounds (centre - 52, 640, 104, 101));
+    }
+    for (std::size_t i = 0; i < articulationKnobs.size(); ++i)
+    {
+        const int centre = 100 + static_cast<int> (i) * 120;
+        articulationLabels[i].setBounds (bounds (centre - 57, 134, 114, 20));
+        articulationKnobs[i].setBounds (bounds (centre - 47, 155, 94, 109));
+    }
+    rhythmSelector.setBounds (bounds (280, 283, 155, 29));
+    divisionSelector.setBounds (bounds (545, 283, 155, 29));
 }

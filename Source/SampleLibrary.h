@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -33,7 +34,8 @@ public:
 
     // Replace the current bank only if every zone loads successfully.
     // The byte limit covers decoded sample data, excluding object overhead.
-    bool load (const std::vector<Zone>& zones, std::size_t byteLimit, juce::String& error)
+    bool load (const std::vector<Zone>& zones, std::size_t byteLimit, juce::String& error,
+               const std::atomic<bool>* cancel = nullptr)
     {
         juce::AudioFormatManager formats;
         formats.registerBasicFormats();
@@ -50,6 +52,12 @@ public:
 
         for (const auto& zone : zones)
         {
+            if (cancel != nullptr && cancel->load (std::memory_order_relaxed))
+            {
+                error = "Sample loading cancelled.";
+                return false;
+            }
+
             if (! validZone (zone))
             {
                 error = "Invalid note or velocity range.";

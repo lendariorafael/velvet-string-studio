@@ -16,7 +16,7 @@ jobs:
         run: cmake -S . -B build -A x64
 
       - name: Build
-        run: cmake --build build --config Release --target VelvetStringStudio_VST3 VelvetStringStudio_Standalone --parallel
+        run: cmake --build build --config Release --target VelvetStringStudio_VST3 VelvetStringStudio_Standalone BankCheck --parallel
 
       - name: Verify outputs
         shell: pwsh
@@ -38,37 +38,32 @@ jobs:
             build/VelvetStringStudio_artefacts/Release/Standalone/Velvet String Studio.exe
           if-no-files-found: error
 
-      - name: Download sample bank
+      - name: Download sample source
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path sample-bank | Out-Null
           $archive = "sample-bank/guitar-samples.zip"
           Invoke-WebRequest -Uri "https://github.com/sfzinstruments/karoryfer.black-and-green-guitars/releases/download/v1.000/Karoryfer_Black_And_Green_Guitars_1000.zip" -OutFile $archive -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 900
           Invoke-WebRequest -Uri "https://raw.githubusercontent.com/sfzinstruments/karoryfer.black-and-green-guitars/v1.000/LICENSE" -OutFile "sample-bank/LICENSE.txt" -MaximumRetryCount 3 -RetryIntervalSec 5 -TimeoutSec 120
+          if ((Get-Item $archive).Length -ne 481838512) { throw "Unexpected archive size" }
 
-          if ((Get-Item $archive).Length -ne 481838512) {
-            throw "Unexpected sample archive size"
-          }
+      - name: Package playable bank
+        shell: pwsh
+        run: |
+          ./Tools/PackageSampleBank.ps1 -Archive "sample-bank/guitar-samples.zip" -License "sample-bank/LICENSE.txt" -WorkDirectory "sample-bank/work" -PackageDirectory "sample-bank/package"
 
-          $zip = [System.IO.Compression.ZipFile]::OpenRead((Resolve-Path $archive).Path)
-          try {
-            $audioFiles = @($zip.Entries | Where-Object { $_.FullName -match '[.](wav|flac)$' })
-            if ($audioFiles.Count -eq 0) {
-              throw "No audio files found in sample archive"
-            }
-            Write-Host "Audio files in archive: $($audioFiles.Count)"
-          }
-          finally {
-            $zip.Dispose()
-          }
+      - name: Check real sample playback
+        shell: pwsh
+        run: |
+          $root = (Resolve-Path "sample-bank/work/stage").Path
+          & "./build/BankCheck_artefacts/Release/BankCheck.exe" $root
+          if ($LASTEXITCODE -ne 0) { throw "Bank playback check failed: $LASTEXITCODE" }
 
       - name: Upload sample bank
         uses: actions/upload-artifact@v4
         with:
           name: Velvet-String-Studio-Sample-Bank
-          path: |
-            sample-bank/guitar-samples.zip
-            sample-bank/LICENSE.txt
+          path: sample-bank/package/*
           compression-level: 0
           retention-days: 14
           if-no-files-found: error
